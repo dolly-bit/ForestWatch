@@ -56,6 +56,7 @@ The default targets are 30 detected components in each of three within-run NDVI-
 Outputs are written to `outputs/independent_review/<run_id>/`:
 
 - `independent_review_blind.csv`: reviewer sheet with coordinates, location links, acquisition dates and evidence-chip paths; it omits the old verdicts, detector score and sampling stratum.
+- `independent_annotation_protocol.md`: defines the vegetation-loss-specific `y` / `n` / `?` target, change types, confidence and evidence requirements.
 - `independent_review_master.csv`: audit sheet with sampling strata, raw NDVI-drop values and pixel/component metadata.
 - `sampling_manifest.json`: seed, input hash, sample counts, spatial-spacing rule and limitations.
 - `evidence/*.png`: before/after NDVI and NDVI-drop quicklooks around each sampled location.
