@@ -27,36 +27,37 @@ DEFAULT_REVIEW = ROOT / "data" / "labels" / "review_v2.csv"
 
 
 def _write_evidence_chip(path: Path, row: float, col: float, valid: np.ndarray,
-                         before_ndvi: np.ndarray, after_ndvi: np.ndarray,
-                         ndvi_drop: np.ndarray, half_size: int = 32) -> None:
+                         before_bands: dict[str, np.ndarray],
+                         after_bands: dict[str, np.ndarray],
+                         half_size: int = 32) -> None:
     center_row, center_col = int(round(row)), int(round(col))
     r0, r1 = max(0, center_row - half_size), min(valid.shape[0], center_row + half_size)
     c0, c1 = max(0, center_col - half_size), min(valid.shape[1], center_col + half_size)
-    chip_valid = valid[r0:r1, c0:c1]
-    arrays = [before_ndvi[r0:r1, c0:c1], after_ndvi[r0:r1, c0:c1],
-              ndvi_drop[r0:r1, c0:c1]]
-    titles = ["Before NDVI composite", "After NDVI composite",
-              "NDVI drop (before - after)"]
-    cmaps = ["RdYlGn", "RdYlGn", "RdBu_r"]
-    limits = [(-1, 1), (-1, 1), (-0.6, 0.6)]
 
-    fig, axes = plt.subplots(1, 3, figsize=(10, 3.5), constrained_layout=True)
-    for axis, values, title, cmap, (vmin, vmax) in zip(
-        axes, arrays, titles, cmaps, limits
+    # Sentinel-2 false colour composite: SWIR2, NIR, red (B12, B8, B4).
+    # This shows source reflectance bands rather than the derived NDVI score.
+    fig, axes = plt.subplots(1, 2, figsize=(8, 4), constrained_layout=True)
+    for axis, bands, title in (
+        (axes[0], before_bands, "Before period — SWIR2 / NIR / red"),
+        (axes[1], after_bands, "After period — SWIR2 / NIR / red"),
     ):
-        image = np.ma.masked_where(~chip_valid | ~np.isfinite(values), values)
-        artist = axis.imshow(image, cmap=cmap, vmin=vmin, vmax=vmax)
+        rgb = np.stack([
+            bands["swir22"][r0:r1, c0:c1],
+            bands["nir"][r0:r1, c0:c1],
+            bands["red"][r0:r1, c0:c1],
+        ], axis=-1)
+        rgb = np.clip(np.nan_to_num(rgb, nan=0.0, posinf=0.0, neginf=0.0) / 0.35, 0, 1)
+        rgb[~valid[r0:r1, c0:c1]] = 0
+        axis.imshow(rgb)
         axis.set_title(title, fontsize=9)
         axis.set_axis_off()
-        fig.colorbar(artist, ax=axis, fraction=0.046, pad=0.03)
     fig.suptitle(
-        "Sentinel-2 NDVI quicklook — inspect source imagery before assigning a verdict",
+        "Sentinel-2 false-colour composite — verify with dated source imagery in GIS",
         fontsize=10,
     )
     path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(path, dpi=120)
     plt.close(fig)
-
 
 def _write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
     with path.open("w", newline="", encoding="utf-8") as stream:
@@ -83,6 +84,8 @@ def main() -> None:
     required = (
         "change_mask.npy", "valid_mask.npy", "ndvi_drop.npy",
         "before_ndvi.npy", "after_ndvi.npy", "raster_metadata.json", "manifest.json",
+        "before_red.npy", "before_nir.npy", "before_swir22.npy",
+        "after_red.npy", "after_nir.npy", "after_swir22.npy",
     )
     missing = [name for name in required if not (run_dir / name).is_file()]
     if missing:
@@ -98,10 +101,12 @@ def main() -> None:
     ndvi_drop = np.load(run_dir / "ndvi_drop.npy")
     before_ndvi = np.load(run_dir / "before_ndvi.npy")
     after_ndvi = np.load(run_dir / "after_ndvi.npy")
+    before_bands = {band: np.load(run_dir / f"before_{band}.npy") for band in ("red", "nir", "swir22")}
+    after_bands = {band: np.load(run_dir / f"after_{band}.npy") for band in ("red", "nir", "swir22")}
     if valid.shape != tuple(metadata["shape"]):
         parser.error("valid-mask shape does not match raster_metadata.json")
     if any(array.shape != valid.shape for array in
-           (detected, ndvi_drop, before_ndvi, after_ndvi)):
+           (detected, ndvi_drop, before_ndvi, after_ndvi, *before_bands.values(), *after_bands.values())):
         parser.error("prediction rasters do not share the declared grid")
 
     to_projected = Transformer.from_crs("EPSG:4326", metadata["crs"], always_xy=True)
@@ -151,7 +156,7 @@ def main() -> None:
         evidence_path = evidence_dir / f"{sample['sample_id']}.png"
         _write_evidence_chip(
             evidence_path, sample["row"], sample["col"], valid,
-            before_ndvi, after_ndvi, ndvi_drop,
+            before_bands, after_bands,
         )
         sample["evidence_file"] = str(evidence_path.relative_to(out_dir)).replace("\\", "/")
 
@@ -208,7 +213,7 @@ def main() -> None:
         "limitations": [
             "Detected strata are relative tertiles of this run, not fixed NDVI thresholds.",
             "Non-detections are sampled valid pixels outside the final mask, not field-verified negatives.",
-            "NDVI chips are screening aids, not true-colour imagery or field-verified evidence.",
+            "False-colour chips are screening aids, not true-colour imagery or field-verified evidence.",
             "Reviewers should inspect original dated satellite imagery in GIS before assigning a vegetation-loss verdict.",
             "Sampling is spatially thinned against existing reviewed coordinates and within this batch.",
         ],
@@ -223,7 +228,7 @@ def main() -> None:
         print("WARNING: requested sample size was not reached; inspect sampling_manifest.json")
     print(f"Blind sheet: {blind_path}")
     print(f"Master audit: {master_path}")
-    print(f"NDVI quicklooks: {evidence_dir}")
+    print(f"Sentinel-2 false-colour chips: {evidence_dir}")
     print(f"Reviewer protocol: {protocol_path}")
 
 
