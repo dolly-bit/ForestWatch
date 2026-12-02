@@ -13,15 +13,32 @@ def _window_sums(ind: np.ndarray, patch: int, stride: int):
     return rows, cols, sums
 
 
-def valid_patch_origins(split_map: np.ndarray, split_label: int, patch: int, stride: int):
-    """Origins (r, c) of patches lying ENTIRELY inside pixels of `split_label`."""
+def valid_patch_origins(split_map: np.ndarray, split_label: int, patch: int, stride: int,
+                        pixel_valid: np.ndarray | None = None):
+    """Origins of patches wholly inside split_label and containing valid pixels."""
     rows, cols, sums = _window_sums(split_map == split_label, patch, stride)
-    rr, cc = np.nonzero(sums == patch * patch)
+    eligible = sums == patch * patch
+    if pixel_valid is not None:
+        if pixel_valid.shape != split_map.shape:
+            raise ValueError("pixel_valid must have the same shape as split_map")
+        _, _, valid_sums = _window_sums(pixel_valid.astype(bool), patch, stride)
+        eligible &= valid_sums > 0
+    rr, cc = np.nonzero(eligible)
     return [(int(rows[i]), int(cols[j])) for i, j in zip(rr, cc)]
 
 
-def patch_positive_fraction(labels: np.ndarray, origins, patch: int) -> np.ndarray:
-    return np.array([labels[r:r + patch, c:c + patch].mean() for r, c in origins], dtype="float32")
+def patch_positive_fraction(labels: np.ndarray, origins, patch: int,
+                            pixel_valid: np.ndarray | None = None) -> np.ndarray:
+    fractions = []
+    for r, c in origins:
+        target = labels[r:r + patch, c:c + patch].astype(bool)
+        if pixel_valid is None:
+            fractions.append(float(target.mean()))
+        else:
+            valid = pixel_valid[r:r + patch, c:c + patch].astype(bool)
+            n_valid = int(valid.sum())
+            fractions.append(float((target & valid).sum() / n_valid) if n_valid else 0.0)
+    return np.asarray(fractions, dtype="float32")
 
 
 def sampling_weights(pos_frac: np.ndarray, oversample: float = 4.0) -> np.ndarray:
@@ -29,6 +46,7 @@ def sampling_weights(pos_frac: np.ndarray, oversample: float = 4.0) -> np.ndarra
 
 
 def make_torch_dataset(X, y, origins, patch, augment=True, seed=0):
+    """Return (features, labels, valid_mask); validity is read from X's final channel."""
     import torch
     from torch.utils.data import Dataset
 
@@ -43,10 +61,13 @@ def make_torch_dataset(X, y, origins, patch, augment=True, seed=0):
             r, c = origins[i]
             xp = X[:, r:r + patch, c:c + patch]
             yp = y[r:r + patch, c:c + patch].astype("float32")
+            vp = xp[-1] > 0.5
             if augment:
                 k = int(self.rng.integers(0, 4))
-                xp, yp = np.rot90(xp, k, axes=(1, 2)), np.rot90(yp, k)
+                xp, yp, vp = np.rot90(xp, k, axes=(1, 2)), np.rot90(yp, k), np.rot90(vp, k)
                 if self.rng.random() < 0.5:
-                    xp, yp = xp[:, :, ::-1], yp[:, ::-1]
-            return torch.from_numpy(np.ascontiguousarray(xp)), torch.from_numpy(np.ascontiguousarray(yp))
+                    xp, yp, vp = xp[:, :, ::-1], yp[:, ::-1], vp[:, ::-1]
+            return (torch.from_numpy(np.ascontiguousarray(xp)),
+                    torch.from_numpy(np.ascontiguousarray(yp)),
+                    torch.from_numpy(np.ascontiguousarray(vp)))
     return PatchDataset()
