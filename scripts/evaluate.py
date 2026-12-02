@@ -15,6 +15,7 @@ label_path = ROOT / "data" / "labels" / "change.npy"
 if not label_path.exists():
     raise SystemExit("Missing data/labels/change.npy. Run scripts/make_labels.py first.")
 labels = np.load(label_path).astype(bool)
+split, blocks = split_maps(cfg, labels.shape, ROOT)
 
 runs = [("baseline, no seasonal filter", "baseline", False),
         ("baseline + seasonal filter", "baseline", True)]
@@ -28,7 +29,6 @@ for name, method, seas in runs:
     res = run_pipeline(cfg, ROOT, method, seasonal=seas)
     check_same_shape("label raster", labels, "prediction", res["mask"])
     truth = labels & res["valid"]
-    split, blocks = split_maps(cfg, truth.shape)
     region = split == TEST
     pm, gm = pixel_metrics(res["mask"], truth, region), polygon_metrics(res["mask"], truth, region)
     lo, hi = block_bootstrap_f1(res["mask"], truth, split, blocks, TEST)
