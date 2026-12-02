@@ -31,7 +31,7 @@ Record the apparent pre-change land cover where possible: `tree_cover`, `shrubla
 ## Evidence rules
 
 1. Compare imagery from the before and after periods. Check acquisition dates; a current basemap alone is not evidence of what changed during the study interval.
-2. Inspect the original dated satellite imagery in GIS. The supplied NDVI quicklook is a screening aid only.
+2. Inspect the original dated satellite imagery in GIS. The supplied false-colour chip (SWIR2/NIR/red) is a location-specific preview only, not a substitute for the full source imagery.
 3. Distinguish persistent conversion or removal of natural vegetation from seasonal crop/grass phenology, harvest, drought, shadows, cloud contamination, and temporary soil exposure.
 4. If the location is cropland, do not label crop-cycle changes as natural vegetation loss.
 5. Do not infer a change solely from a large NDVI decrease or from the detector's selected location.
