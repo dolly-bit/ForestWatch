@@ -127,6 +127,14 @@ def build_scene_stack(scene, cfg, out_dir):
     red_zero_fraction = (
         float((bands["red"][valid] == 0).mean()) if valid.any() else None
     )
+    # Preserve the exact per-band STAC raster metadata alongside the decision.
+    # The Earth Search BOA flag is known to be inconsistent for some legacy COGs;
+    # storing both inputs makes later audits possible without guessing from pixels.
+    source_raster_metadata = {
+        band: dict((scene.get("raster") or {}).get(band) or {})
+        for band in digital_numbers
+    }
+    stac_properties = scene.get("stac_properties") or {}
     meta = {
         "scene_id": scene["id"],
         "date": acquisition_date.isoformat(),
@@ -136,8 +144,13 @@ def build_scene_stack(scene, cfg, out_dir):
         "height": height,
         "valid_fraction": float(valid.mean()),
         "reflectance_scaling": scaling_decisions,
+        "source_raster_metadata": source_raster_metadata,
+        "stac_properties": stac_properties,
+        "calibration_provenance_status": (
+            "earthsearch_flag_true" if stac_properties.get("earthsearch:boa_offset_applied") is True
+            else "explicit_override_or_manual_mode"
+        ),
         "red_zero_fraction": red_zero_fraction,
-        "stac_properties": scene.get("stac_properties") or {},
         "red_zero_fraction_is_diagnostic_only": True,
     }
     path = f"{out_dir}/{acquisition_date.isoformat()}_{scene['id']}.npz"
