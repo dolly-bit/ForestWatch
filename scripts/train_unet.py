@@ -10,7 +10,10 @@ from forestwatch.models.train import train_model
 ROOT = Path(__file__).resolve().parents[1]
 cfg = load_config(ROOT / "configs" / "aravalli.yaml")
 min_obs = cfg["cloud_mask"]["min_valid_observations"]
-before, after = load_window(ROOT, "before", min_obs), load_window(ROOT, "after", min_obs)
+quality = cfg.get("quality")
+# Keep scene selection identical to inference in pipeline.run_pipeline().
+before = load_window(ROOT, "before", min_obs, quality=quality)
+after = load_window(ROOT, "after", min_obs, quality=quality)
 X, valid = feature_stack(before, after)
 label_path = ROOT / "data" / "labels" / "change.npy"
 if not label_path.exists():
