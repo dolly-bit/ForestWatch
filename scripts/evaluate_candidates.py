@@ -1,0 +1,176 @@
+"""Evaluate NDVI candidate ranking against second-round human review.
+
+Example (from repository root):
+    python scripts/evaluate_candidates.py
+    python scripts/evaluate_candidates.py --input data/labels/review_v2.csv
+    python scripts/evaluate_candidates.py --thresholds 0.38,0.40,0.42
+"""
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from forestwatch.eval.candidate_metrics import evaluate_candidate_rows  # noqa: E402
+
+
+def _parse_numbers(value, cast):
+    try:
+        return tuple(cast(part.strip()) for part in value.split(",") if part.strip())
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(str(exc)) from exc
+
+
+def _write_csv(path, rows):
+    if not rows:
+        path.write_text("", encoding="utf-8")
+        return
+    with path.open("w", newline="", encoding="utf-8") as handle:
+        writer = csv.DictWriter(handle, fieldnames=list(rows[0].keys()))
+        writer.writeheader()
+        writer.writerows(rows)
+
+
+def _markdown_report(result):
+    lines = [
+        "# ForestWatch candidate-level evaluation",
+        "",
+        "## Dataset",
+        f"- Input rows: {result['input_rows']}",
+        f"- Evaluated decided candidates: {result['evaluated_rows']}",
+        f"- Reviewer-accepted: {result['accepted']}",
+        f"- Reviewer-rejected: {result['rejected']}",
+        f"- Uncertain excluded: {result['excluded_uncertain']}",
+        f"- Missing/invalid score excluded: {result['excluded_missing_score']}",
+        f"- Other verdicts excluded: {result['excluded_other_verdict']}",
+        "",
+        "## Ranking performance",
+        f"- ROC-AUC: {result['roc_auc']:.4f}",
+        "",
+        "ROC-AUC measures how well mean NDVI drop ranks reviewer-accepted above reviewer-rejected candidates in this sample.",
+        "",
+        "## Threshold results",
+        "| Threshold | TP | FP | TN | FN | Precision | Recall | Specificity | F1 |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in result["thresholds"]:
+        lines.append(
+            f"| {row['threshold']:.2f} | {row['tp']} | {row['fp']} | {row['tn']} | {row['fn']} "
+            f"| {row['precision']:.3f} | {row['recall']:.3f} | {row['specificity']:.3f} | {row['f1']:.3f} |"
+        )
+
+    best = result["best_f1_on_evaluated_sample"]
+    if best:
+        lines += [
+            "",
+            f"Best F1 among supplied thresholds: {best['f1']:.3f} at threshold {best['threshold']:.2f}.",
+            "This threshold was selected and scored on the same small sample; it is exploratory and must not be presented as independently validated.",
+        ]
+
+    lines += [
+        "",
+        "## Cumulative top-K acceptance",
+        "| Requested K | Selected | Accepted | Rejected | Acceptance rate | Cutoff score | Ties at cutoff |",
+        "|---:|---:|---:|---:|---:|---:|---:|",
+    ]
+    for row in result["top_k"]:
+        lines.append(
+            f"| {row['requested_k']} | {row['n_selected']} | {row['accepted']} | {row['rejected']} "
+            f"| {row['acceptance_rate']:.1%} | {row['cutoff_ndvi_drop']:.4f} | {row['tie_count_at_cutoff']} |"
+        )
+
+    lines += [
+        "",
+        "## Change type by second-round verdict",
+        "| Change type | ? | n | y |",
+        "|---|---:|---:|---:|",
+    ]
+    for category, counts in result["change_type_by_verdict"].items():
+        lines.append(f"| {category} | {counts.get('?', 0)} | {counts.get('n', 0)} | {counts.get('y', 0)} |")
+
+    lines += [
+        "",
+        "## Confidence by second-round verdict",
+        "| Confidence | ? | n | y |",
+        "|---|---:|---:|---:|",
+    ]
+    for category, counts in result["confidence_by_verdict"].items():
+        lines.append(f"| {category} | {counts.get('?', 0)} | {counts.get('n', 0)} | {counts.get('y', 0)} |")
+
+    lines += [
+        "",
+        "## Interpretation and limitations",
+        "- The 60 reviewed candidates were selected from the high-NDVI-drop shortlist, not sampled representatively from the whole study area.",
+        "- The same reviewer performed both review rounds; this is not independent adjudication.",
+        "- Labels are based on Google Maps visual interpretation, not field verification.",
+        "- Positive means verdict_v2 = y (reviewer-accepted change), not specifically natural vegetation loss.",
+        "- Construction, mining and other bare-ground changes must not be relabeled as natural vegetation loss.",
+        "- Recall, regional accuracy and segmentation IoU/Dice cannot be estimated from this candidate-only table.",
+        "- Threshold results are descriptive. The best F1 threshold is not validated because threshold selection and scoring use the same sample.",
+        "",
+        "## Reproducibility",
+        "This report was generated by scripts/evaluate_candidates.py. Source annotation CSVs are read-only; outputs are written separately.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--input", type=Path,
+        default=ROOT / "data" / "labels" / "review_v2.csv",
+        help="Candidate annotation CSV (default: data/labels/review_v2.csv)",
+    )
+    parser.add_argument(
+        "--output-dir", type=Path,
+        default=ROOT / "outputs" / "candidate_evaluation",
+        help="Directory for JSON, CSV and Markdown outputs",
+    )
+    parser.add_argument(
+        "--thresholds", type=lambda value: _parse_numbers(value, float),
+        default=(0.35, 0.40, 0.45, 0.50, 0.55, 0.60, 0.65),
+        help="Comma-separated NDVI-drop thresholds",
+    )
+    parser.add_argument(
+        "--top-k", type=lambda value: _parse_numbers(value, int),
+        default=(10, 20, 30, 40, 50, 59),
+        help="Comma-separated cumulative ranking cutoffs",
+    )
+    args = parser.parse_args()
+
+    input_path = args.input if args.input.is_absolute() else (Path.cwd() / args.input)
+    if not input_path.exists():
+        parser.error(f"Input CSV not found: {input_path}")
+
+    with input_path.open("r", newline="", encoding="utf-8-sig") as handle:
+        rows = list(csv.DictReader(handle))
+
+    result = evaluate_candidate_rows(rows, args.thresholds, args.top_k)
+    output_dir = args.output_dir if args.output_dir.is_absolute() else (Path.cwd() / args.output_dir)
+    output_dir.mkdir(parents=True, exist_ok=True)
+
+    (output_dir / "summary.json").write_text(
+        json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8"
+    )
+    _write_csv(output_dir / "thresholds.csv", result["thresholds"])
+    _write_csv(output_dir / "top_k.csv", result["top_k"])
+    (output_dir / "report.md").write_text(_markdown_report(result), encoding="utf-8")
+
+    print(f"Evaluated {result['evaluated_rows']} candidates "
+          f"({result['accepted']} accepted, {result['rejected']} rejected).")
+    print(f"ROC-AUC: {result['roc_auc']:.4f}")
+    best = result["best_f1_on_evaluated_sample"]
+    if best:
+        print(f"Best tested F1: {best['f1']:.3f} at threshold {best['threshold']:.2f} "
+              "(exploratory; same sample used for selection and scoring).")
+    print(f"Saved outputs to: {output_dir}")
+
+
+if __name__ == "__main__":
+    main()

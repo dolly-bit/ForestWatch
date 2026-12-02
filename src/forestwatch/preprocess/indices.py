@@ -10,16 +10,23 @@ BASELINE_04_START = date(2022, 1, 25)
 
 def scale_reflectance(dn: np.ndarray, acquisition: date, quantification: float = 10000.0,
                       offset_dn: float | None = None) -> np.ndarray:
-    """DN -> reflectance. `offset_dn` (in DN units, e.g. -1000) overrides the date rule when given."""
+    """Convert DN to reflectance without silently clipping out-of-range values.
+
+    `offset_dn` (in DN units, e.g. -1000) overrides the date rule when given.
+    Values outside [0, 1.5] are preserved for quality control; callers must
+    handle invalid observations with explicit masks or validation.
+    """
     offset = offset_dn if offset_dn is not None else (-1000.0 if acquisition >= BASELINE_04_START else 0.0)
-    ref = (dn.astype("float32") + offset) / quantification
-    return np.clip(ref, 0.0, 1.5)
+    return (dn.astype("float32") + offset) / quantification
 
 
 def scale_with_catalog(dn: np.ndarray, scale: float, offset: float) -> np.ndarray:
-    """reflectance = DN * scale + offset, exactly as the STAC raster:bands metadata of the asset states
-    (typically scale 0.0001, offset -0.1 or 0)."""
-    return np.clip(dn.astype("float32") * np.float32(scale) + np.float32(offset), 0.0, 1.5)
+    """Apply the STAC raster:bands formula without clipping its output.
+
+    Reflectance values outside [0, 1.5] remain visible for downstream quality
+    checks instead of being silently saturated or set to zero.
+    """
+    return dn.astype("float32") * np.float32(scale) + np.float32(offset)
 
 
 def _norm_diff(a: np.ndarray, b: np.ndarray) -> np.ndarray:

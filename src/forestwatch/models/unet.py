@@ -40,10 +40,25 @@ class UNet(nn.Module):
         return self.out(x).squeeze(1)
 
 
-def dice_bce_loss(logits, target, pos_weight: float = 1.0):
-    bce = F.binary_cross_entropy_with_logits(
-        logits, target, pos_weight=torch.tensor(pos_weight, device=logits.device))
-    p = torch.sigmoid(logits)
-    inter = (p * target).sum(dim=(1, 2))
-    dice = 1 - (2 * inter + 1) / (p.sum(dim=(1, 2)) + target.sum(dim=(1, 2)) + 1)
+def dice_bce_loss(logits, target, pos_weight: float = 1.0, valid_mask=None):
+    """BCE + Dice loss computed only over valid pixels.
+
+    valid_mask has shape (B, H, W); invalid pixels contribute neither loss nor gradient.
+    Omitting it preserves the original all-pixels behavior for callers without a mask.
+    """
+    if valid_mask is None:
+        valid = torch.ones_like(target, dtype=logits.dtype)
+    else:
+        if valid_mask.shape != target.shape:
+            raise ValueError("valid_mask must have the same shape as target")
+        valid = valid_mask.to(device=logits.device, dtype=logits.dtype)
+
+    bce_map = F.binary_cross_entropy_with_logits(
+        logits, target, pos_weight=torch.tensor(pos_weight, device=logits.device), reduction="none")
+    bce = (bce_map * valid).sum() / valid.sum().clamp_min(1.0)
+
+    p = torch.sigmoid(logits) * valid
+    masked_target = target * valid
+    inter = (p * masked_target).sum(dim=(1, 2))
+    dice = 1 - (2 * inter + 1) / (p.sum(dim=(1, 2)) + masked_target.sum(dim=(1, 2)) + 1)
     return bce + dice.mean()
