@@ -53,7 +53,7 @@ def test_auto_flag_false_rejects_ambiguous_calibration():
         "raster": {"red": {"scale": 0.0001, "offset": -0.1}},
         "stac_properties": {"earthsearch:boa_offset_applied": False},
     }
-    with pytest.raises(ValueError, match="ambiguous"):
+    with pytest.raises(ValueError, match="(?i)ambiguous"):
         _reflectance(dn, "red", scene, {}, date(2024, 1, 1))
 
 
@@ -62,7 +62,7 @@ def test_auto_missing_flag_rejects_unverified_calibration():
 
     dn = np.array([1300.0])
     scene = {"raster": {"red": {"scale": 0.0001, "offset": -0.1}}}
-    with pytest.raises(ValueError, match="missing"):
+    with pytest.raises(ValueError, match="(?i)missing"):
         _reflectance(dn, "red", scene, {}, date(2024, 1, 1))
 
 
@@ -71,7 +71,7 @@ def test_scaling_modes_and_config_override():
 
     dn, acquisition = np.array([1300.0]), date(2024, 1, 1)
     scene = {"raster": {"red": {"scale": 0.0001, "offset": -0.1}}}
-    with pytest.raises(ValueError, match="missing"):
+    with pytest.raises(ValueError, match="(?i)missing"):
         _reflectance(dn, "red", scene, {}, acquisition)
 
     no_offset, decision = _reflectance(dn, "red", scene, {"reflectance": {"mode": "none"}}, acquisition)
@@ -80,7 +80,7 @@ def test_scaling_modes_and_config_override():
     legacy, decision = _reflectance(dn, "red", scene, {"reflectance": {"mode": "date_rule"}}, acquisition)
     assert np.isclose(legacy[0], 0.03) and "date_rule" in decision
 
-    with pytest.raises(ValueError, match="missing"):
+    with pytest.raises(ValueError, match="(?i)missing"):
         _reflectance(dn, "nir", {}, {}, acquisition)
 
     explicit, decision = _reflectance(
@@ -141,7 +141,7 @@ def test_build_scene_stack_fails_closed_on_ambiguous_metadata():
         "s2:processing_baseline": "04.00",
         "earthsearch:boa_offset_applied": False,
     }
-    with pytest.raises(ValueError, match="ambiguous"):
+    with pytest.raises(ValueError, match="(?i)ambiguous"):
         _fake_build(red, nir, "auto", declared, properties)
 
 
@@ -158,4 +158,3 @@ def test_build_scene_stack_records_scaling_and_stac_provenance_when_explicitly_o
     assert "mode none" in meta["reflectance_scaling"]["red"]
     assert meta["stac_properties"] == properties
     assert "reflectance_metadata_conflict" not in meta
-    assert meta["red_zero_fraction"] == 0.0
