@@ -154,6 +154,14 @@ def load_or_create_split_maps(root, cfg: dict, shape: tuple[int, int]):
                                s["seed"], s["buffer_blocks"], s.get("group_blocks", 1))
     if not check_no_leakage(grid, s["buffer_blocks"]):
         raise RuntimeError("Generated split failed the all-pairs spatial leakage check")
+    missing = [name for split_id, name in ((TRAIN, "train"), (VAL, "validation"), (TEST, "test"))
+               if not np.any(grid == split_id)]
+    if missing:
+        raise RuntimeError(
+            "Spatial buffering removed every block from: " + ", ".join(missing) +
+            ". Increase group_blocks, enlarge the study area, or reduce buffer_blocks; "
+            "do not train/evaluate with an empty split."
+        )
     split = pixel_split_map(*shape, s["block_size_px"], grid)
     block_ids = block_id_map(*shape, s["block_size_px"])
     metadata = {
