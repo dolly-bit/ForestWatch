@@ -11,7 +11,7 @@ from .data.stack_io import load_stack
 from .preprocess.indices import ndvi as ndvi_fn
 from .preprocess.composite import median_composite
 from .preprocess.scene_quality import scene_stats, select_scenes
-from .preprocess.splits import assign_block_splits, pixel_split_map, block_id_map, block_shape
+from .preprocess.splits import load_or_create_split_maps
 from .change.baseline import detect_change, remove_small_components
 from .change.seasonal import persistence_mask
 from .change.vectorize import mask_to_features
@@ -72,12 +72,9 @@ def feature_stack(before: dict, after: dict):
     return np.concatenate([X, valid[None].astype("float32")]), valid
 
 
-def split_maps(cfg: dict, shape):
-    s = cfg["split"]
-    H, W = shape
-    grid = assign_block_splits(*block_shape(H, W, s["block_size_px"]), tuple(s["fractions"]),
-                               s["seed"], s["buffer_blocks"], s.get("group_blocks", 1))
-    return pixel_split_map(H, W, s["block_size_px"], grid), block_id_map(H, W, s["block_size_px"])
+def split_maps(cfg: dict, shape, root):
+    """Load or create the immutable U-Net split artifact for this dataset version."""
+    return load_or_create_split_maps(root, cfg, shape)
 
 
 def run_pipeline(cfg: dict, root, method: str = "baseline", seasonal: bool | None = None,
