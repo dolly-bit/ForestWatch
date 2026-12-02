@@ -47,6 +47,8 @@ out = write_run_manifest(
             "valid_mask.npy",
             "ndvi_drop.npy",
             "model_score.npy",
+            "before_ndvi.npy",
+            "after_ndvi.npy",
         ],
     },
 )
@@ -58,6 +60,8 @@ np.save(out / "change_mask.npy", np.asarray(res["mask"], dtype=bool))
 np.save(out / "valid_mask.npy", valid)
 np.save(out / "ndvi_drop.npy", ndvi_drop)
 np.save(out / "model_score.npy", np.asarray(res["score"], dtype="float32"))
+np.save(out / "before_ndvi.npy", np.asarray(before["ndvi"], dtype="float32"))
+np.save(out / "after_ndvi.npy", np.asarray(after["ndvi"], dtype="float32"))
 
 meta = res["meta"]
 raster_metadata = {
