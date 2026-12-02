@@ -115,7 +115,7 @@ def prepare_samples(valid: np.ndarray, detected: np.ndarray, ndvi_drop: np.ndarr
     samples: list[dict] = []
 
     for name, group in zip(stratum_names, strata):
-        if len(group) == 0:
+        if len(group) == 0 or n_per_detected_stratum == 0:
             continue
         accepted = 0
         for idx in rng.permutation(len(group)):
