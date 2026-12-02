@@ -112,10 +112,10 @@ def test_rasterize_polygon_with_hole_and_outside_polygon():
 
 
 def test_spatial_split_buffers_separate_every_pair_of_splits():
-    from forestwatch.preprocess.splits import assign_block_splits, check_no_leakage
+    from forestwatch.preprocess.splits import assign_symmetric_block_splits, check_all_splits_separated
     for seed in range(20):
-        grid = assign_block_splits(16, 16, (0.6, 0.2, 0.2), seed=seed, buffer=1, group=4)
-        assert check_no_leakage(grid, 1)
+        grid = assign_symmetric_block_splits(16, 16, (0.6, 0.2, 0.2), seed=seed, buffer=1, group=4)
+        assert check_all_splits_separated(grid, 1)
         # Every retained split must be present; buffer blocks are excluded.
         assert all((grid == split_id).any() for split_id in (TRAIN, VAL, TEST))
     # A direct validation/test adjacency is leakage even if train is absent.
