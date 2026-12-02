@@ -8,6 +8,9 @@ import sys
 from pathlib import Path
 
 import numpy as np
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 from pyproj import Transformer
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +23,38 @@ from forestwatch.sampling.independent_review import (  # noqa: E402
 )
 
 DEFAULT_REVIEW = ROOT / "data" / "labels" / "review_v2.csv"
+
+
+def _write_evidence_chip(path: Path, row: float, col: float, valid: np.ndarray,
+                         before_ndvi: np.ndarray, after_ndvi: np.ndarray,
+                         ndvi_drop: np.ndarray, half_size: int = 32) -> None:
+    center_row, center_col = int(round(row)), int(round(col))
+    r0, r1 = max(0, center_row - half_size), min(valid.shape[0], center_row + half_size)
+    c0, c1 = max(0, center_col - half_size), min(valid.shape[1], center_col + half_size)
+    chip_valid = valid[r0:r1, c0:c1]
+    arrays = [before_ndvi[r0:r1, c0:c1], after_ndvi[r0:r1, c0:c1],
+              ndvi_drop[r0:r1, c0:c1]]
+    titles = ["Before NDVI composite", "After NDVI composite",
+              "NDVI drop (before - after)"]
+    cmaps = ["RdYlGn", "RdYlGn", "RdBu_r"]
+    limits = [(-1, 1), (-1, 1), (-0.6, 0.6)]
+
+    fig, axes = plt.subplots(1, 3, figsize=(10, 3.5), constrained_layout=True)
+    for axis, values, title, cmap, (vmin, vmax) in zip(
+        axes, arrays, titles, cmaps, limits
+    ):
+        image = np.ma.masked_where(~chip_valid | ~np.isfinite(values), values)
+        artist = axis.imshow(image, cmap=cmap, vmin=vmin, vmax=vmax)
+        axis.set_title(title, fontsize=9)
+        axis.set_axis_off()
+        fig.colorbar(artist, ax=axis, fraction=0.046, pad=0.03)
+    fig.suptitle(
+        "Sentinel-2 NDVI quicklook — inspect source imagery before assigning a verdict",
+        fontsize=10,
+    )
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=120)
+    plt.close(fig)
 
 
 def _write_csv(path: Path, rows: list[dict], fields: list[str]) -> None:
@@ -46,7 +81,7 @@ def main() -> None:
         parser.error(f"run directory does not exist: {run_dir}")
     required = (
         "change_mask.npy", "valid_mask.npy", "ndvi_drop.npy",
-        "raster_metadata.json", "manifest.json",
+        "before_ndvi.npy", "after_ndvi.npy", "raster_metadata.json", "manifest.json",
     )
     missing = [name for name in required if not (run_dir / name).is_file()]
     if missing:
@@ -60,9 +95,12 @@ def main() -> None:
     valid = np.load(run_dir / "valid_mask.npy").astype(bool)
     detected = np.load(run_dir / "change_mask.npy").astype(bool)
     ndvi_drop = np.load(run_dir / "ndvi_drop.npy")
+    before_ndvi = np.load(run_dir / "before_ndvi.npy")
+    after_ndvi = np.load(run_dir / "after_ndvi.npy")
     if valid.shape != tuple(metadata["shape"]):
         parser.error("valid-mask shape does not match raster_metadata.json")
-    if detected.shape != valid.shape or ndvi_drop.shape != valid.shape:
+    if any(array.shape != valid.shape for array in
+           (detected, ndvi_drop, before_ndvi, after_ndvi)):
         parser.error("prediction rasters do not share the declared grid")
 
     to_projected = Transformer.from_crs("EPSG:4326", metadata["crs"], always_xy=True)
@@ -98,6 +136,7 @@ def main() -> None:
         scene.get("date", "") for scene in scenes
         if scene.get("window") == "after" and scene.get("date")
     }))
+    evidence_dir = out_dir / "evidence"
     for index, sample in enumerate(samples, start=1):
         sample["sample_id"] = f"FW-{index:04d}"
         sample["maps_link"] = (
@@ -107,18 +146,24 @@ def main() -> None:
         sample["run_id"] = run_manifest.get("run_id", run_dir.name)
         sample["before_scene_dates"] = before_dates
         sample["after_scene_dates"] = after_dates
+        evidence_path = evidence_dir / f"{sample['sample_id']}.png"
+        _write_evidence_chip(
+            evidence_path, sample["row"], sample["col"], valid,
+            before_ndvi, after_ndvi, ndvi_drop,
+        )
+        sample["evidence_file"] = str(evidence_path.relative_to(out_dir)).replace("\\", "/")
 
     master_fields = [
         "sample_id", "sampling_stratum", "sample_source", "component_id",
         "row", "col", "lat", "lon", "x_projected", "y_projected",
         "mean_ndvi_drop", "pixel_count", "maps_link", "run_id",
-        "before_scene_dates", "after_scene_dates",
+        "before_scene_dates", "after_scene_dates", "evidence_file",
     ]
     blind_fields = [
         "sample_id", "lat", "lon", "maps_link", "before_scene_dates",
-        "after_scene_dates", "reviewer", "review_date", "verdict",
-        "change_type", "landcover_class", "confidence", "evidence_source",
-        "evidence_date", "notes",
+        "after_scene_dates", "evidence_file", "reviewer", "review_date",
+        "verdict", "change_type", "landcover_class", "confidence",
+        "evidence_source", "evidence_date", "notes",
     ]
     _write_csv(master_path, samples, master_fields)
     _write_csv(blind_path, samples, blind_fields)
@@ -159,9 +204,9 @@ def main() -> None:
         "limitations": [
             "Detected strata are relative tertiles of this run, not fixed NDVI thresholds.",
             "Non-detections are sampled valid pixels outside the final mask, not field-verified negatives.",
-            "A reviewer must inspect before/after evidence and may mark uncertain.",
+            "NDVI chips are screening aids, not true-colour imagery or field-verified evidence.",
+            "Reviewers should inspect original dated satellite imagery in GIS before assigning a vegetation-loss verdict.",
             "Sampling is spatially thinned against existing reviewed coordinates and within this batch.",
-            "Google Maps links are location aids, not substitutes for dated before/after satellite evidence.",
         ],
     }
     manifest_path.write_text(
@@ -174,6 +219,7 @@ def main() -> None:
         print("WARNING: requested sample size was not reached; inspect sampling_manifest.json")
     print(f"Blind sheet: {blind_path}")
     print(f"Master audit: {master_path}")
+    print(f"NDVI quicklooks: {evidence_dir}")
 
 
 if __name__ == "__main__":
