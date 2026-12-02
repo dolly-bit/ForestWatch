@@ -157,4 +157,23 @@ def test_build_scene_stack_records_scaling_and_stac_provenance_when_explicitly_o
     assert np.isclose(np.median(arrays["red"]), 0.08)
     assert "mode none" in meta["reflectance_scaling"]["red"]
     assert meta["stac_properties"] == properties
-    assert "reflectance_metadata_conflict" not in meta
+    assert meta["source_raster_metadata"] == declared
+    assert meta["calibration_provenance_status"] == "explicit_override_or_manual_mode"
+
+
+
+def test_auto_false_flag_does_not_trust_declared_raster_offset():
+    """A STAC raster offset must not override an unreliable false BOA flag."""
+    from forestwatch.data.download import _reflectance
+
+    dn = np.array([567.0])
+    scene = {
+        "id": "S2B_43RGM_20221016_0_L2A",
+        "raster": {"red": {"scale": 0.0001, "offset": -0.1}},
+        "stac_properties": {
+            "s2:processing_baseline": "04.00",
+            "earthsearch:boa_offset_applied": False,
+        },
+    }
+    with pytest.raises(ValueError, match="(?i)ambiguous"):
+        _reflectance(dn, "red", scene, {}, date(2022, 10, 16))
