@@ -59,9 +59,9 @@ Outputs are written to `outputs/independent_review/<run_id>/`:
 - `independent_annotation_protocol.md`: defines the vegetation-loss-specific `y` / `n` / `?` target, change types, confidence and evidence requirements.
 - `independent_review_master.csv`: audit sheet with sampling strata, raw NDVI-drop values and pixel/component metadata.
 - `sampling_manifest.json`: seed, input hash, sample counts, spatial-spacing rule and limitations.
-- `evidence/*.png`: before/after NDVI and NDVI-drop quicklooks around each sampled location.
+- `evidence/*.png`: before/after Sentinel-2 false-colour chips (SWIR2/NIR/red) around each sampled location; the derived NDVI score is not shown to the reviewer.
 
-The non-detection samples are valid pixels outside the final detector mask, not verified negative labels. The detected strata are relative tertiles for that prediction run, not fixed thresholds. NDVI quicklooks are screening aids, not true-colour imagery or field truth; reviewers should inspect the dated source satellite imagery in GIS before assigning a vegetation-loss verdict. Preserve the blind sheet and master sheet separately, and do not expose the master sheet to the independent reviewer.
+The non-detection samples are valid pixels outside the final detector mask, not verified negative labels. The detected strata are relative tertiles for that prediction run, not fixed thresholds. False-colour chips are screening aids, not true-colour imagery or field truth; reviewers should inspect the dated source satellite imagery in GIS before assigning a vegetation-loss verdict. Preserve the blind sheet and master sheet separately, and do not expose the master sheet to the independent reviewer.
 
 ### Label quality
 The label rasterizer accepts GeoJSON polygons. Keep annotation provenance documented,
