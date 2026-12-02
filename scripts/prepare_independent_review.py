@@ -4,6 +4,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import shutil
 import sys
 from pathlib import Path
 
@@ -124,7 +125,8 @@ def main() -> None:
     master_path = out_dir / "independent_review_master.csv"
     blind_path = out_dir / "independent_review_blind.csv"
     manifest_path = out_dir / "sampling_manifest.json"
-    if any(path.exists() for path in (master_path, blind_path, manifest_path)):
+    protocol_path = out_dir / "independent_annotation_protocol.md"
+    if any(path.exists() for path in (master_path, blind_path, manifest_path, protocol_path)):
         parser.error(f"refusing to overwrite existing review outputs in {out_dir}")
 
     scenes = run_manifest.get("scenes", [])
@@ -167,6 +169,7 @@ def main() -> None:
     ]
     _write_csv(master_path, samples, master_fields)
     _write_csv(blind_path, samples, blind_fields)
+    shutil.copyfile(ROOT / "docs" / "independent_annotation_protocol.md", protocol_path)
 
     counts: dict[str, int] = {}
     for sample in samples:
@@ -199,6 +202,7 @@ def main() -> None:
         "target_met": len(samples) == 3 * args.n_per_stratum + args.n_nondetection,
         "master_csv": master_path.name,
         "blind_csv": blind_path.name,
+        "annotation_protocol": protocol_path.name,
         "master_sha256": sha256_file(master_path),
         "blind_sha256": sha256_file(blind_path),
         "limitations": [
@@ -220,6 +224,7 @@ def main() -> None:
     print(f"Blind sheet: {blind_path}")
     print(f"Master audit: {master_path}")
     print(f"NDVI quicklooks: {evidence_dir}")
+    print(f"Reviewer protocol: {protocol_path}")
 
 
 if __name__ == "__main__":
