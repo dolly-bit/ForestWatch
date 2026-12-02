@@ -6,11 +6,23 @@ import pytest
 from forestwatch.preprocess.indices import scale_reflectance, scale_with_catalog, ndvi
 
 
-def test_catalog_scaling_matches_the_declared_formula():
+def test_catalog_scaling_matches_the_declared_formula_without_clipping():
     dn = np.array([1300.0, 5000.0, 900.0])
     out = scale_with_catalog(dn, 0.0001, -0.1)
-    assert np.allclose(out, [0.03, 0.4, 0.0], atol=1e-6)
+    assert np.allclose(out, [0.03, 0.4, -0.01], atol=1e-6)
     assert np.allclose(scale_with_catalog(dn, 0.0001, 0.0), [0.13, 0.5, 0.09], atol=1e-6)
+
+
+def test_scaling_preserves_values_above_and_below_nominal_range():
+    dn = np.array([-500.0, 16490.0, 20000.0], dtype="float32")
+
+    catalog = scale_with_catalog(dn, 0.0001, 0.0)
+    assert np.allclose(catalog, [-0.05, 1.649, 2.0], atol=1e-6)
+    assert catalog.dtype == np.float32
+
+    reflectance = scale_reflectance(dn, date(2024, 1, 1), offset_dn=0.0)
+    assert np.allclose(reflectance, [-0.05, 1.649, 2.0], atol=1e-6)
+    assert reflectance.dtype == np.float32
 
 
 def test_explicit_offset_overrides_the_date_rule():
@@ -20,11 +32,13 @@ def test_explicit_offset_overrides_the_date_rule():
     assert np.isclose(scale_reflectance(dn, date(2021, 1, 1))[0], 0.13)
 
 
-def test_wrong_offset_saturates_ndvi_which_is_the_symptom_we_saw():
+def test_wrong_offset_is_not_hidden_by_zero_clipping():
     red_dn, nir_dn = np.array([600.0]), np.array([3500.0])
     wrong_red = scale_reflectance(red_dn, date(2024, 1, 1))
     wrong_nir = scale_reflectance(nir_dn, date(2024, 1, 1))
-    assert wrong_red[0] == 0.0 and abs(ndvi(wrong_nir, wrong_red)[0] - 1.0) < 1e-6
+    assert np.isclose(wrong_red[0], -0.04)
+    assert ndvi(wrong_nir, wrong_red)[0] > 1.0
+
     right = ndvi(
         scale_reflectance(nir_dn, date(2024, 1, 1), offset_dn=0.0),
         scale_reflectance(red_dn, date(2024, 1, 1), offset_dn=0.0),
@@ -159,7 +173,6 @@ def test_build_scene_stack_records_scaling_and_stac_provenance_when_explicitly_o
     assert meta["stac_properties"] == properties
     assert meta["source_raster_metadata"] == declared
     assert meta["calibration_provenance_status"] == "explicit_override_or_manual_mode"
-
 
 
 def test_auto_false_flag_does_not_trust_declared_raster_offset():
