@@ -38,8 +38,8 @@ baseline:
 split:
   block_size_px: 128
   group_blocks: 4                      # assign splits to 4x4-block tiles (keeps train data after buffering)
-  fractions: [0.6, 0.2, 0.2]           # train / validation / test
-  buffer_blocks: 1                     # gap between train and val/test blocks
+  fractions: [0.6, 0.2, 0.2]           # initial assignment fractions, before buffer exclusion
+  buffer_blocks: 1                     # symmetric gap between every pair of distinct splits
   seed: 42
 
 seasonal:
