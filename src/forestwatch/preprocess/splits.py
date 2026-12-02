@@ -26,11 +26,10 @@ def block_shape(h: int, w: int, block: int):
 
 def assign_block_splits(n_rows: int, n_cols: int, fractions=(0.6, 0.2, 0.2), seed: int = 42,
                         buffer: int = 1, group: int = 1) -> np.ndarray:
-    """Return a block grid with symmetric exclusion buffers between all splits.
+    """Legacy Phase 1 manifest split: buffer training blocks from validation/test.
 
-    A block is retained only when no block belonging to another split occurs
-    within the square Chebyshev-distance buffer. Thus train, validation and
-    test are separated from one another, not merely train from holdouts.
+    Kept stable because the Phase 1 reference manifest depends on these exact
+    assignments. New U-Net splits use assign_symmetric_block_splits instead.
     """
     if n_rows <= 0 or n_cols <= 0 or group <= 0 or buffer < 0:
         raise ValueError("Grid dimensions/group must be positive and buffer non-negative")
@@ -38,7 +37,6 @@ def assign_block_splits(n_rows: int, n_cols: int, fractions=(0.6, 0.2, 0.2), see
         raise ValueError("fractions must contain three non-negative values")
     if not np.isclose(sum(fractions), 1.0):
         raise ValueError("train/validation/test fractions must sum to 1")
-
     g_rows, g_cols = -(-n_rows // group), -(-n_cols // group)
     n = g_rows * g_cols
     if n < 3:
@@ -52,9 +50,20 @@ def assign_block_splits(n_rows: int, n_cols: int, fractions=(0.6, 0.2, 0.2), see
     labels = np.full(n, TRAIN, dtype=np.int8)
     labels[order[:n_test]] = TEST
     labels[order[n_test:n_test + n_val]] = VAL
-    raw = np.kron(labels.reshape(g_rows, g_cols),
-                  np.ones((group, group), dtype=np.int8))[:n_rows, :n_cols]
+    grid = np.kron(labels.reshape(g_rows, g_cols),
+                   np.ones((group, group), dtype=np.int8))[:n_rows, :n_cols]
+    if buffer > 0:
+        non_train = grid != TRAIN
+        near = ndimage.maximum_filter(non_train.astype(np.uint8), size=2 * buffer + 1) > 0
+        grid = grid.copy()
+        grid[(grid == TRAIN) & near] = BUFFER
+    return grid
 
+
+def assign_symmetric_block_splits(n_rows: int, n_cols: int, fractions=(0.6, 0.2, 0.2), seed: int = 42,
+                                  buffer: int = 1, group: int = 1) -> np.ndarray:
+    """Assign blocks and remove blocks within buffer distance of any other split."""
+    raw = assign_block_splits(n_rows, n_cols, fractions, seed, buffer=0, group=group)
     if buffer == 0:
         return raw
     result = raw.copy()
@@ -80,7 +89,18 @@ def block_id_map(h: int, w: int, block: int) -> np.ndarray:
 
 
 def check_no_leakage(grid: np.ndarray, buffer: int = 1) -> bool:
-    """True only when every pair of distinct splits is separated by buffer blocks."""
+    """Legacy Phase 1 check: no TRAIN block is within buffer distance of VAL/TEST."""
+    if buffer < 0:
+        raise ValueError("buffer must be non-negative")
+    train = grid == TRAIN
+    other = (grid == VAL) | (grid == TEST)
+    near_other = ndimage.maximum_filter(other.astype(np.uint8), size=2 * buffer + 1,
+                                        mode="constant", cval=0) > 0
+    return not bool(np.any(train & near_other))
+
+
+def check_all_splits_separated(grid: np.ndarray, buffer: int = 1) -> bool:
+    """True only when every pair of distinct retained splits is separated."""
     if buffer < 0:
         raise ValueError("buffer must be non-negative")
     masks = {split_id: grid == split_id for split_id in (TRAIN, VAL, TEST)}
@@ -150,9 +170,9 @@ def load_or_create_split_maps(root, cfg: dict, shape: tuple[int, int]):
         return split, block_ids
 
     s = cfg["split"]
-    grid = assign_block_splits(*block_shape(*shape, s["block_size_px"]), tuple(s["fractions"]),
-                               s["seed"], s["buffer_blocks"], s.get("group_blocks", 1))
-    if not check_no_leakage(grid, s["buffer_blocks"]):
+    grid = assign_symmetric_block_splits(*block_shape(*shape, s["block_size_px"]), tuple(s["fractions"]),
+                                         s["seed"], s["buffer_blocks"], s.get("group_blocks", 1))
+    if not check_all_splits_separated(grid, s["buffer_blocks"]):
         raise RuntimeError("Generated split failed the all-pairs spatial leakage check")
     missing = [name for split_id, name in ((TRAIN, "train"), (VAL, "validation"), (TEST, "test"))
                if not np.any(grid == split_id)]
