@@ -42,6 +42,26 @@ Satellite-based **vegetation-loss monitoring** for the Aravalli range (Delhi NCR
     python scripts/make_labels.py data/labels/my_polygons.geojson
     python scripts/evaluate.py              # frozen TEST blocks: baseline +/- seasonal filter (+ U-Net)
 
+### Independent annotation sampling
+After the before/after stacks are built, create an auditable prediction run and preserve its rasters:
+
+    python scripts/predict.py --method baseline
+
+The command prints a unique run directory under `outputs/runs/<run_id>/`. Use that exact path to prepare a blinded review batch:
+
+    python scripts/prepare_independent_review.py --run-dir outputs/runs/<run_id> --seed 42
+
+The default targets are 30 detected components in each of three within-run NDVI-drop tertiles, plus 30 random valid pixels outside the final detector mask. A 300 m minimum spacing is enforced against the existing `review_v2.csv` locations and within the new batch. If the available population or spacing constraints prevent the full target, the script records the actual counts and warns; do not silently treat a shortfall as a full sample.
+
+Outputs are written to `outputs/independent_review/<run_id>/`:
+
+- `independent_review_blind.csv`: reviewer sheet with coordinates, location links, acquisition dates and evidence-chip paths; it omits the old verdicts, detector score and sampling stratum.
+- `independent_review_master.csv`: audit sheet with sampling strata, raw NDVI-drop values and pixel/component metadata.
+- `sampling_manifest.json`: seed, input hash, sample counts, spatial-spacing rule and limitations.
+- `evidence/*.png`: before/after NDVI and NDVI-drop quicklooks around each sampled location.
+
+The non-detection samples are valid pixels outside the final detector mask, not verified negative labels. The detected strata are relative tertiles for that prediction run, not fixed thresholds. NDVI quicklooks are screening aids, not true-colour imagery or field truth; reviewers should inspect the dated source satellite imagery in GIS before assigning a vegetation-loss verdict. Preserve the blind sheet and master sheet separately, and do not expose the master sheet to the independent reviewer.
+
 ### Label quality
 The label rasterizer accepts GeoJSON polygons. Keep annotation provenance documented,
 do not derive ground-truth labels from the model's own predictions, and maintain the
