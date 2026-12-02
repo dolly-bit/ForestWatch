@@ -4,14 +4,15 @@ Run a one-scene trial first:
   python scripts/build_stacks.py --window before --date 2022-10-16 --limit 1 --out-root data/stacks_test
 
 --scaling:
-  auto       use Earth Search BOA metadata and raster scale/offset; date-rule fallback
+  auto       accept only Earth Search boa_offset_applied=true; reject false/missing flags
   none       DN/10000 with no offset (explicit override)
   date_rule  legacy date-based -1000 DN correction
 
 Duplicate processing versions are filtered before download (highest version kept).
 Exact-zero red share is printed as a diagnostic only. In auto mode, only a True
-Earth Search BOA flag is accepted; False or missing flags require an explicit,
-independently validated calibration override.
+Earth Search BOA flag is accepted. False or missing flags are rejected because
+legacy Earth Search metadata can be inconsistent; do not infer calibration from
+pixel histograms. Use an explicit override only after independent validation.
 """
 import argparse
 import json
