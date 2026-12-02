@@ -49,6 +49,12 @@ out = write_run_manifest(
             "model_score.npy",
             "before_ndvi.npy",
             "after_ndvi.npy",
+            "before_red.npy",
+            "before_nir.npy",
+            "before_swir22.npy",
+            "after_red.npy",
+            "after_nir.npy",
+            "after_swir22.npy",
         ],
     },
 )
@@ -62,6 +68,9 @@ np.save(out / "ndvi_drop.npy", ndvi_drop)
 np.save(out / "model_score.npy", np.asarray(res["score"], dtype="float32"))
 np.save(out / "before_ndvi.npy", np.asarray(before["ndvi"], dtype="float32"))
 np.save(out / "after_ndvi.npy", np.asarray(after["ndvi"], dtype="float32"))
+for window_name, window in (("before", before), ("after", after)):
+    for band in ("red", "nir", "swir22"):
+        np.save(out / f"{window_name}_{band}.npy", np.asarray(window[band], dtype="float32"))
 
 meta = res["meta"]
 raster_metadata = {
