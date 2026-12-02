@@ -108,3 +108,32 @@ def test_rasterize_polygon_with_hole_and_outside_polygon():
     m, n = rasterize_geojson(gj, tf, (20, 20), "EPSG:32643", "EPSG:32643")
     assert n == 2 and m.sum() == 100 - 4               # 10x10 square minus 2x2 hole; outside polygon adds nothing
     assert m[5, 5] and not m[8, 8] and not m[0, 0]
+
+
+
+def test_spatial_split_buffers_separate_every_pair_of_splits():
+    from forestwatch.preprocess.splits import assign_block_splits, check_no_leakage
+    for seed in range(20):
+        grid = assign_block_splits(12, 12, (0.6, 0.2, 0.2), seed=seed, buffer=1, group=2)
+        assert check_no_leakage(grid, 1)
+        # Every retained split must be present; buffer blocks are excluded.
+        assert all((grid == split_id).any() for split_id in (TRAIN, VAL, TEST))
+    # A direct validation/test adjacency is leakage even if train is absent.
+    adjacent = np.array([[VAL, TEST]], dtype=np.int8)
+    assert not check_no_leakage(adjacent, 1)
+
+
+def test_frozen_unet_split_is_reused_and_config_changes_fail(tmp_path):
+    from forestwatch.preprocess.splits import load_or_create_split_maps
+    cfg = {"split": {"block_size_px": 8, "group_blocks": 1, "fractions": [0.6, 0.2, 0.2],
+                     "buffer_blocks": 1, "seed": 42}}
+    first, first_ids = load_or_create_split_maps(tmp_path, cfg, (96, 96))
+    second, second_ids = load_or_create_split_maps(tmp_path, cfg, (96, 96))
+    assert np.array_equal(first, second)
+    assert np.array_equal(first_ids, second_ids)
+    assert (tmp_path / "data" / "splits" / "unet_split_v1.npz").exists()
+    assert (tmp_path / "data" / "splits" / "unet_split_v1.json").exists()
+    changed = {"split": {**cfg["split"], "seed": 43}}
+    import pytest
+    with pytest.raises(RuntimeError, match="does not match"):
+        load_or_create_split_maps(tmp_path, changed, (96, 96))
