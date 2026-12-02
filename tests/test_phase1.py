@@ -120,7 +120,7 @@ def test_spatial_split_buffers_separate_every_pair_of_splits():
         assert all((grid == split_id).any() for split_id in (TRAIN, VAL, TEST))
     # A direct validation/test adjacency is leakage even if train is absent.
     adjacent = np.array([[VAL, TEST]], dtype=np.int8)
-    assert not check_no_leakage(adjacent, 1)
+    assert not check_all_splits_separated(adjacent, 1)
 
 
 def test_frozen_unet_split_is_reused_and_config_changes_fail(tmp_path):
